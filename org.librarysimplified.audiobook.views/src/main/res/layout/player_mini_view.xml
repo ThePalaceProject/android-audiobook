@@ -26,6 +26,7 @@
         android:layout_height="0dp"/>
 
     <LinearLayout
+        android:id="@+id/player_mini_bar"
         android:elevation="2dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toTopOf="parent"
@@ -74,13 +75,14 @@
             android:src="@drawable/baseline_work_24" />
 
         <LinearLayout
+            android:id="@+id/player_mini_text_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginRight="8dp"
             android:orientation="vertical">
 
-            <org.librarysimplified.audiobook.views.MarqueeTextView
+            <TextView
                 android:id="@+id/player_mini_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -90,7 +92,7 @@
                 android:textStyle="bold"
                 tools:text="Very long placeholder book title that should never be seen in practice." />
 
-            <org.librarysimplified.audiobook.views.MarqueeTextView
+            <TextView
                 android:id="@+id/player_mini_author"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -98,6 +100,7 @@
                 android:textColor="@color/PalacePrimaryForegroundColor"
                 android:textSize="13sp"
                 tools:text="Very long placeholder author name that should never be seen in practice." />
+
         </LinearLayout>
 
         <LinearLayout

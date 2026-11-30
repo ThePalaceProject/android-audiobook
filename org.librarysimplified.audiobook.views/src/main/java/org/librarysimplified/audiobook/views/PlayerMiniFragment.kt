@@ -1,11 +1,15 @@
 package org.librarysimplified.audiobook.views
 
+import android.animation.Animator
+import android.animation.ValueAnimator
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import io.reactivex.disposables.CompositeDisposable
 import org.librarysimplified.audiobook.api.PlayerEvent
 import org.librarysimplified.audiobook.api.PlayerEvent.PlayerEventWithPosition.PlayerEventPlaybackBuffering
@@ -26,15 +30,20 @@ import org.librarysimplified.audiobook.views.PlayerViewCommand.PlayerViewNavigat
  */
 
 class PlayerMiniFragment : PlayerBaseFragment() {
-  private lateinit var author: MarqueeTextView
+  private lateinit var author: TextView
   private lateinit var close: LinearLayout
   private lateinit var cover: ImageView
   private lateinit var playPause: LinearLayout
   private lateinit var playPauseIcon: ImageView
   private lateinit var skipBack: LinearLayout
   private lateinit var skipForward: LinearLayout
-  private lateinit var title: MarqueeTextView
+  private lateinit var textContainer: LinearLayout
+  private lateinit var title: TextView
+
   private var subscriptions: CompositeDisposable = CompositeDisposable()
+  private val animators: MutableList<ValueAnimator> = ArrayList()
+  private var scrollingEnabled = false
+  private var lastContainerWidth = 0
 
   override fun onCreateView(
     inflater: LayoutInflater,
@@ -51,12 +60,22 @@ class PlayerMiniFragment : PlayerBaseFragment() {
     this.playPauseIcon = layout.findViewById(R.id.player_mini_play_pause_icon)
     this.skipBack = layout.findViewById(R.id.player_mini_skip_back)
     this.skipForward = layout.findViewById(R.id.player_mini_skip_forward)
+    this.textContainer = layout.findViewById(R.id.player_mini_text_container)
     this.title = layout.findViewById(R.id.player_mini_title)
 
     this.cover.setImageBitmap(PlayerModel.coverImage?.cover)
     this.title.text = PlayerModel.bookTitle
     this.author.text = PlayerModel.bookAuthor
     this.setPlayPauseButtonAppropriately()
+
+    // Re-measure and restart the marquees whenever the container learns its width.
+    this.textContainer.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+      val newWidth = right - left
+      if (this.scrollingEnabled && newWidth > 0 && newWidth != this.lastContainerWidth) {
+        this.lastContainerWidth = newWidth
+        this.startMarquees(newWidth)
+      }
+    }
 
     this.close.setOnClickListener {
       PlayerModel.submitViewCommand(PlayerViewNavigationCloseAll)
@@ -71,9 +90,11 @@ class PlayerMiniFragment : PlayerBaseFragment() {
     }
 
     // Tapping the bar, anywhere except the buttons, expands to the full player.
-    layout.setOnClickListener {
-      PlayerModel.submitViewCommand(PlayerViewNavigationExpand)
-    }
+    layout
+      .findViewById<LinearLayout>(R.id.player_mini_bar)
+      .setOnClickListener {
+        PlayerModel.submitViewCommand(PlayerViewNavigationExpand)
+      }
 
     return layout
   }
@@ -92,15 +113,102 @@ class PlayerMiniFragment : PlayerBaseFragment() {
         .subscribe(this::onPlayerViewCommand)
     )
 
-    this.title.startScrolling()
-    this.author.startScrolling()
+    this.scrollingEnabled = true
+    val width = this.textContainer.width
+    if (width > 0) {
+      this.startMarquees(width)
+    }
   }
 
   override fun onStop() {
+    this.scrollingEnabled = false
+    this.cancelMarquees()
+    this.title.translationX = 0f
+    this.author.translationX = 0f
     this.subscriptions.dispose()
-    this.title.stopScrolling()
-    this.author.stopScrolling()
     super.onStop()
+  }
+
+  private fun startMarquees(containerWidth: Int) {
+    this.cancelMarquees()
+
+    for (textView in arrayListOf(this.title, this.author)) {
+      val textWidth = textView.paint.measureText(textView.text.toString())
+
+      // The text fits: leave it static and let the container clip the (unused) translation.
+      if (textWidth <= containerWidth) {
+        textView.translationX = 0f
+        textView.invalidate()
+        continue
+      }
+
+      // Make the view as wide as the text so its left edge is the text's left edge.
+      val layoutParams = textView.layoutParams as? LinearLayout.LayoutParams ?: textView.layoutParams
+      if (layoutParams is LinearLayout.LayoutParams) {
+        layoutParams.width = Math.round(textWidth)
+        textView.layoutParams = layoutParams
+      }
+
+      val density =
+        this
+          .requireContext()
+          .resources.displayMetrics.density
+      val speedPxPerSecond = MARQUEE_SPEED_DP_PER_SECOND * density
+
+      // First pass: the view starts with its left edge aligned to the container's left edge,
+      // scrolls left until its right edge is aligned to the container's left edge (the entire
+      // view is then clipped), then the loop restarts from the right edge.
+      val durationMs = (textWidth / speedPxPerSecond * 1000f).toLong()
+
+      val firstPass = ValueAnimator.ofFloat(0f, -textWidth)
+      firstPass.duration = durationMs
+      firstPass.interpolator = LinearInterpolator()
+      firstPass.addUpdateListener {
+        textView.translationX = it.animatedValue as Float
+      }
+      firstPass.addListener(
+        object : Animator.AnimatorListener {
+          override fun onAnimationStart(animation: Animator) = Unit
+
+          override fun onAnimationEnd(animation: Animator) {
+            this@PlayerMiniFragment.onFirstPassEnded(textView, containerWidth, textWidth, speedPxPerSecond)
+          }
+
+          override fun onAnimationCancel(animation: Animator) = Unit
+
+          override fun onAnimationRepeat(animation: Animator) = Unit
+        }
+      )
+      firstPass.start()
+      this.animators.add(firstPass)
+    }
+  }
+
+  private fun onFirstPassEnded(
+    textView: TextView,
+    containerWidth: Int,
+    textWidth: Float,
+    speedPxPerSecond: Float
+  ) {
+    // Snap the view so its left edge is at the container's right edge, then scroll left again.
+    val durationMs = ((containerWidth + textWidth) / speedPxPerSecond * 1000f).toLong()
+
+    val loop = ValueAnimator.ofFloat(containerWidth.toFloat(), -textWidth)
+    loop.duration = durationMs
+    loop.interpolator = LinearInterpolator()
+    loop.repeatCount = ValueAnimator.INFINITE
+    loop.addUpdateListener {
+      textView.translationX = it.animatedValue as Float
+    }
+    loop.start()
+    this.animators.add(loop)
+  }
+
+  private fun cancelMarquees() {
+    for (animator in this.animators) {
+      animator.cancel()
+    }
+    this.animators.clear()
   }
 
   private fun onPlayerEvent(event: PlayerEvent) {
@@ -159,5 +267,9 @@ class PlayerMiniFragment : PlayerBaseFragment() {
     }
     this.playPause.contentDescription =
       this.getString(R.string.audiobook_accessibility_pause)
+  }
+
+  companion object {
+    private const val MARQUEE_SPEED_DP_PER_SECOND = 30f
   }
 }
