@@ -742,9 +742,9 @@
         </c:change>
       </c:changes>
     </c:release>
-    <c:release date="2026-12-18T13:06:02+00:00" is-open="true" ticket-system="org.palaceproject.jira" version="25.0.0">
+    <c:release date="2026-12-18T13:09:02+00:00" is-open="false" ticket-system="org.palaceproject.jira" version="25.0.0">
       <c:changes>
-        <c:change date="2026-12-18T13:06:02+00:00" summary="Add a compact mini-player with player minimize and close controls.">
+        <c:change date="2026-12-18T00:00:00+00:00" summary="Add a compact mini-player with player minimize and close controls.">
           <c:tickets>
             <c:ticket id="PP-4912"/>
           </c:tickets>
